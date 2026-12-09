@@ -2347,6 +2347,11 @@ impl State {
                     watcher.load_config(path);
                 }
             }
+            Action::GlobalShortcut(name) => {
+                if !self.niri.global_shortcuts_state.trigger(&name) {
+                    debug!("no client has registered the global shortcut {name:?}");
+                }
+            }
             Action::MruConfirm => {
                 self.confirm_mru();
             }

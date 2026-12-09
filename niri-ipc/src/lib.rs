@@ -982,6 +982,14 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(long))]
         path: Option<String>,
     },
+    /// Trigger a global shortcut that a client registered.
+    ///
+    /// Clients register these through the `hyprland-global-shortcuts-v1` protocol.
+    GlobalShortcut {
+        /// Name of the shortcut: `app_id:id`, or just `id` for any app.
+        #[cfg_attr(feature = "clap", arg())]
+        name: String,
+    },
 }
 
 /// Change in window or column size.

@@ -386,6 +386,7 @@ pub enum Action {
     UnsetWindowUrgent(u64),
     #[knuffel(skip)]
     LoadConfigFile(#[knuffel(argument)] Option<String>),
+    GlobalShortcut(#[knuffel(argument)] String),
     #[knuffel(skip)]
     MruAdvance {
         direction: MruDirection,
@@ -728,6 +729,7 @@ impl From<niri_ipc::Action> for Action {
             niri_ipc::Action::SetWindowUrgent { id } => Self::SetWindowUrgent(id),
             niri_ipc::Action::UnsetWindowUrgent { id } => Self::UnsetWindowUrgent(id),
             niri_ipc::Action::LoadConfigFile { path } => Self::LoadConfigFile(path),
+            niri_ipc::Action::GlobalShortcut { name } => Self::GlobalShortcut(name),
         }
     }
 }
@@ -939,12 +941,15 @@ where
             }
             match Action::decode_node(child, ctx) {
                 Ok(action) => {
-                    if !matches!(action, Action::Spawn(_) | Action::SpawnSh(_)) {
+                    if !matches!(
+                        action,
+                        Action::Spawn(_) | Action::SpawnSh(_) | Action::GlobalShortcut(_)
+                    ) {
                         if let Some(node) = allow_when_locked_node {
                             ctx.emit_error(DecodeError::unexpected(
                                 node,
                                 "property",
-                                "allow-when-locked can only be set on spawn binds",
+                                "allow-when-locked can only be set on spawn and global-shortcut binds",
                             ));
                         }
                     }

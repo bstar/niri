@@ -417,6 +417,23 @@ binds {
 }
 ```
 
+#### `global-shortcut`
+
+Triggers a shortcut that a client registered through the `hyprland-global-shortcuts-v1` protocol, by its `app_id:id` name.
+The client gets a press and a release right away.
+Nothing happens when no client has registered the name.
+
+```kdl
+binds {
+    Mod+Space { global-shortcut "omarchy:menu.root"; }
+}
+```
+
+Give just the `id` to trigger it whichever app registered it.
+Like spawn binds, these can set `allow-when-locked=true`, for a client that is the lock screen and handles keys such as volume itself.
+
+Over IPC: `niri msg action global-shortcut omarchy:menu.root`.
+
 ### Binds on Key Release
 
 A keyboard bind with `release=true` runs when the key is released rather than when it is pressed.
