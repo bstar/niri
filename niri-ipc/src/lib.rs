@@ -830,6 +830,30 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(long))]
         id: u64,
     },
+    /// Pin a window: it becomes floating and is shown on every workspace of its monitor.
+    PinWindow {
+        /// Id of the window to pin.
+        ///
+        /// If `None`, uses the focused window.
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+    },
+    /// Unpin a window: it stays on the workspace it is on.
+    UnpinWindow {
+        /// Id of the window to unpin.
+        ///
+        /// If `None`, uses the focused window.
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+    },
+    /// Pin a window, or unpin it if it is pinned.
+    ToggleWindowPinned {
+        /// Id of the window to pin or unpin.
+        ///
+        /// If `None`, uses the focused window.
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+    },
     /// Move the focused window to the floating layout.
     MoveWindowToFloating {
         /// Id of the window to move.
@@ -1340,6 +1364,9 @@ pub struct Window {
     /// Whether this window is hidden with the `hide-window` action.
     #[serde(default)]
     pub is_hidden: bool,
+    /// Whether this window is pinned: floating, and shown on every workspace of its monitor.
+    #[serde(default)]
+    pub is_pinned: bool,
     /// Whether this window requests your attention.
     pub is_urgent: bool,
     /// Position- and size-related properties of the window.

@@ -1790,6 +1790,7 @@ mod tests {
                     open_focused: Some(
                         true,
                     ),
+                    open_pinned: None,
                     min_width: None,
                     min_height: None,
                     max_width: None,

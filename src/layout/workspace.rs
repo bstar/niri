@@ -1447,6 +1447,27 @@ impl<W: LayoutElement> Workspace<W> {
         tile.animate_move_from(render_pos - new_render_pos);
     }
 
+    pub fn is_window_pinned(&self, id: &W::Id) -> bool {
+        self.floating.is_pinned(id)
+    }
+
+    /// Pins or unpins a window. Pinning a tiled window makes it floating first: only a floating
+    /// window can be carried from workspace to workspace without disturbing the columns.
+    pub fn set_window_pinned(&mut self, id: &W::Id, pinned: bool) -> bool {
+        if !self.floating.has_window(id) {
+            if !pinned || !self.scrolling.tiles().any(|tile| tile.window().id() == id) {
+                return false;
+            }
+            self.toggle_window_floating(Some(id));
+        }
+
+        self.floating.set_pinned(id, pinned)
+    }
+
+    pub fn pinned_windows(&self) -> Vec<W::Id> {
+        self.floating.pinned_windows()
+    }
+
     pub fn is_window_hidden(&self, id: &W::Id) -> bool {
         self.floating.is_hidden(id)
     }

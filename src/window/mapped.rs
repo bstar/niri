@@ -100,6 +100,9 @@ pub struct Mapped {
     /// Whether the layout is hiding this window.
     is_hidden: bool,
 
+    /// Whether the layout keeps this window on the active workspace.
+    is_pinned: bool,
+
     /// Whether this window is a target of a window cast.
     is_window_cast_target: bool,
 
@@ -293,6 +296,7 @@ impl Mapped {
             is_active_in_column: true,
             is_floating: false,
             is_hidden: false,
+            is_pinned: false,
             is_window_cast_target: false,
             ignore_opacity_window_rule: false,
             block_out_buffer: RefCell::new(SolidColorBuffer::new((0., 0.), [0., 0., 0., 1.])),
@@ -385,6 +389,10 @@ impl Mapped {
 
     pub fn is_hidden(&self) -> bool {
         self.is_hidden
+    }
+
+    pub fn is_pinned(&self) -> bool {
+        self.is_pinned && self.is_floating
     }
 
     pub fn is_window_cast_target(&self) -> bool {
@@ -1011,6 +1019,10 @@ impl LayoutElement for Mapped {
 
     fn set_hidden(&mut self, hidden: bool) {
         self.is_hidden = hidden;
+    }
+
+    fn set_pinned(&mut self, pinned: bool) {
+        self.is_pinned = pinned;
     }
 
     fn set_bounds(&self, bounds: Size<i32, Logical>) {

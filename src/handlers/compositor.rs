@@ -149,6 +149,7 @@ impl CompositorHandler for State {
                     // before mapping, so we need to compute open_floating at the last possible
                     // moment, that is here.
                     let is_floating = rules.compute_open_floating(toplevel);
+                    let open_pinned = rules.open_pinned == Some(true);
 
                     // Figure out if we should activate the window.
                     let activate = rules.open_focused.map(|focus| {
@@ -221,6 +222,10 @@ impl CompositorHandler for State {
                         activate,
                     );
                     let output = output.cloned();
+
+                    if open_pinned {
+                        self.niri.layout.set_window_pinned(Some(&window), true);
+                    }
 
                     // The window state cannot contain Fullscreen and Maximized at once. Therefore,
                     // if the window ended up fullscreen, then we only know that it is also

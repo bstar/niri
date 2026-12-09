@@ -48,6 +48,7 @@ window-rule {
     open-fullscreen true
     open-floating true
     open-focused false
+    open-pinned true
 
     // Properties that apply continuously.
     draw-border-with-background false
@@ -527,6 +528,19 @@ window-rule {
     match app-id=r#"^org\.keepassxc\.KeePassXC$"# title="^Unlock Database - KeePassXC$"
 
     open-focused true
+}
+```
+
+#### `open-pinned`
+
+Set this to `true` to open the window [pinned](./Floating-Windows.md#pinned-windows): floating, and shown on every workspace of its monitor.
+
+```kdl
+// Keep picture-in-picture videos in view.
+window-rule {
+    match title="^Picture-in-Picture$"
+
+    open-pinned true
 }
 ```
 

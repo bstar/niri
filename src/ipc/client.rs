@@ -691,6 +691,10 @@ fn print_window(window: &Window) {
         if window.is_floating { "yes" } else { "no" }
     );
     println!(
+        "  Is pinned: {}",
+        if window.is_pinned { "yes" } else { "no" }
+    );
+    println!(
         "  Is hidden: {}",
         if window.is_hidden { "yes" } else { "no" }
     );

@@ -622,6 +622,44 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
+    /// Brings the pinned windows of the other workspaces to the active one.
+    pub fn carry_pinned_windows(&mut self) {
+        let active_id = self.workspaces[self.active_workspace_idx].id();
+
+        let mut removed = Vec::new();
+        for ws in &mut self.workspaces {
+            if ws.id() == active_id {
+                continue;
+            }
+            for id in ws.pinned_windows() {
+                removed.push(ws.remove_tile(&id, Transaction::new()));
+            }
+        }
+        if removed.is_empty() {
+            return;
+        }
+
+        for removed in removed {
+            self.add_tile(
+                removed.tile,
+                MonitorAddWindowTarget::Workspace {
+                    id: active_id,
+                    column_idx: None,
+                },
+                ActivateWindow::No,
+                false,
+                removed.width,
+                removed.is_full_width,
+                removed.is_floating,
+            );
+        }
+
+        // During a workspace switch this happens when the switch ends.
+        if self.workspace_switch.is_none() {
+            self.clean_up_workspaces();
+        }
+    }
+
     pub fn clean_up_workspaces(&mut self) {
         assert!(self.workspace_switch.is_none());
 

@@ -622,6 +622,11 @@ enum Op {
         id: Option<usize>,
         floating: bool,
     },
+    SetWindowPinned {
+        #[proptest(strategy = "proptest::option::of(1..=5usize)")]
+        id: Option<usize>,
+        pinned: bool,
+    },
     SetWindowHidden {
         #[proptest(strategy = "proptest::option::of(1..=5usize)")]
         id: Option<usize>,
@@ -1355,6 +1360,10 @@ impl Op {
             Op::ToggleWindowFloating { id } => {
                 let id = id.filter(|id| layout.has_window(id));
                 layout.toggle_window_floating(id.as_ref());
+            }
+            Op::SetWindowPinned { id, pinned } => {
+                let id = id.filter(|id| layout.has_window(id));
+                layout.set_window_pinned(id.as_ref(), pinned);
             }
             Op::SetWindowHidden { id, hidden } => {
                 let id = id.filter(|id| layout.has_window(id));
@@ -3055,6 +3064,64 @@ fn set_width_fixed_negative() {
         Op::SetColumnWidth(SizeChange::SetFixed(-100)),
     ];
     check_ops(ops);
+}
+
+#[test]
+fn pinned_window_follows_the_active_workspace() {
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::AddWindow {
+            params: TestWindowParams::new(2),
+        },
+        Op::SetWindowPinned {
+            id: Some(2),
+            pinned: true,
+        },
+        Op::FocusWorkspaceDown,
+        Op::Refresh { is_active: true },
+    ];
+    let mut layout = check_ops(ops);
+
+    let workspace_of = |layout: &Layout<TestWindow>, id: usize| {
+        let (_, idx, _) = layout
+            .workspaces()
+            .find(|(_, _, ws)| ws.has_window(&id))
+            .unwrap();
+        idx
+    };
+
+    // The pinned window was floated and came along to the empty workspace below.
+    assert!(layout.is_window_pinned(&2));
+    assert_eq!(workspace_of(&layout, 1), 0);
+    assert_eq!(workspace_of(&layout, 2), 1);
+
+    // It comes back up without taking the focus from the window there.
+    layout.switch_workspace_up();
+    layout.refresh(true);
+    layout.verify_invariants();
+    assert_eq!(workspace_of(&layout, 2), 0);
+    assert_eq!(layout.focus().map(|win| *win.id()), Some(1));
+
+    // Hidden, it stays behind; unpinned, it stays where it is.
+    layout.set_window_hidden(Some(&2), true);
+    layout.switch_workspace_down();
+    layout.refresh(true);
+    layout.verify_invariants();
+    assert_eq!(workspace_of(&layout, 2), 0);
+
+    layout.set_window_hidden(Some(&2), false);
+    layout.refresh(true);
+    layout.verify_invariants();
+    assert_eq!(workspace_of(&layout, 2), 1);
+
+    layout.set_window_pinned(Some(&2), false);
+    layout.switch_workspace_up();
+    layout.refresh(true);
+    layout.verify_invariants();
+    assert_eq!(workspace_of(&layout, 2), 1);
 }
 
 #[test]

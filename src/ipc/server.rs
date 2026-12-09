@@ -526,6 +526,7 @@ fn make_ipc_window(
         is_focused: mapped.is_focused(),
         is_floating: mapped.is_floating(),
         is_hidden: mapped.is_hidden(),
+        is_pinned: mapped.is_pinned(),
         is_urgent: mapped.is_urgent(),
         layout,
         focus_timestamp: mapped.get_focus_timestamp().map(Timestamp::from),
@@ -722,6 +723,7 @@ impl State {
             let mut changed =
                 ipc_win.workspace_id != workspace_id || ipc_win.is_floating != mapped.is_floating();
             changed |= ipc_win.is_hidden != mapped.is_hidden();
+            changed |= ipc_win.is_pinned != mapped.is_pinned();
 
             changed |= with_toplevel_role(mapped.toplevel(), |role| {
                 ipc_win.title != role.title || ipc_win.app_id != role.app_id

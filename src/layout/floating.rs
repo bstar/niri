@@ -383,6 +383,27 @@ impl<W: LayoutElement> FloatingSpace<W> {
         true
     }
 
+    pub fn is_pinned(&self, id: &W::Id) -> bool {
+        self.idx_of(id).is_some_and(|idx| self.tiles[idx].pinned)
+    }
+
+    pub fn set_pinned(&mut self, id: &W::Id, pinned: bool) -> bool {
+        let Some(idx) = self.idx_of(id) else {
+            return false;
+        };
+        self.tiles[idx].pinned = pinned;
+        true
+    }
+
+    /// Pinned windows that are showing, bottom to top. A hidden one stays where it was hidden.
+    pub fn pinned_windows(&self) -> Vec<W::Id> {
+        zip(&self.tiles, &self.data)
+            .rev()
+            .filter(|(tile, data)| tile.pinned && !data.hidden)
+            .map(|(tile, _)| tile.window().id().clone())
+            .collect()
+    }
+
     pub fn tiles_with_render_positions_mut(
         &mut self,
         round: bool,
@@ -1249,11 +1270,13 @@ impl<W: LayoutElement> FloatingSpace<W> {
     pub fn refresh(&mut self, is_active: bool, is_focused: bool) {
         let active = self.active_window_id.clone();
         for (tile, data) in zip(&mut self.tiles, &self.data) {
+            let pinned = tile.pinned;
             let win = tile.window_mut();
 
             win.set_active_in_column(true);
             win.set_floating(true);
             win.set_hidden(data.hidden);
+            win.set_pinned(pinned);
 
             let mut is_active = is_active && Some(win.id()) == active.as_ref();
             if self.options.deactivate_unfocused_windows {

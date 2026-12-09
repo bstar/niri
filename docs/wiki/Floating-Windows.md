@@ -14,3 +14,19 @@ Use `switch-focus-between-floating-and-tiling` to switch the focus between the t
 When focused on the floating layout, binds (like `focus-column-right`) will operate on the floating window.
 
 You can precisely position a floating window with a command like `niri msg action move-floating-window -x 100 -y 200`.
+
+### Pinned windows
+
+A pinned window is a floating window that is shown on every workspace of its monitor: when you switch workspaces, it comes along, in the same place, without taking the focus.
+This is what you want for a picture-in-picture video or a webcam preview.
+
+```kdl
+binds {
+    Mod+O { toggle-window-pinned; }
+}
+```
+
+`pin-window` and `unpin-window` do one or the other, and all three take `--id` over IPC.
+Pinning a tiled window makes it floating first.
+The `open-pinned true` window rule opens a window pinned.
+Windows report `is_pinned` in `niri msg windows`.

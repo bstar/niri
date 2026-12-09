@@ -341,6 +341,15 @@ pub enum Action {
     HideWindowById(u64),
     #[knuffel(skip)]
     ShowWindowById(u64),
+    PinWindow,
+    #[knuffel(skip)]
+    PinWindowById(u64),
+    UnpinWindow,
+    #[knuffel(skip)]
+    UnpinWindowById(u64),
+    ToggleWindowPinned,
+    #[knuffel(skip)]
+    ToggleWindowPinnedById(u64),
     MoveWindowToFloating,
     #[knuffel(skip)]
     MoveWindowToFloatingById(u64),
@@ -675,6 +684,14 @@ impl From<niri_ipc::Action> for Action {
             niri_ipc::Action::HideWindow { id: None } => Self::HideWindow,
             niri_ipc::Action::HideWindow { id: Some(id) } => Self::HideWindowById(id),
             niri_ipc::Action::ShowWindow { id } => Self::ShowWindowById(id),
+            niri_ipc::Action::PinWindow { id: None } => Self::PinWindow,
+            niri_ipc::Action::PinWindow { id: Some(id) } => Self::PinWindowById(id),
+            niri_ipc::Action::UnpinWindow { id: None } => Self::UnpinWindow,
+            niri_ipc::Action::UnpinWindow { id: Some(id) } => Self::UnpinWindowById(id),
+            niri_ipc::Action::ToggleWindowPinned { id: None } => Self::ToggleWindowPinned,
+            niri_ipc::Action::ToggleWindowPinned { id: Some(id) } => {
+                Self::ToggleWindowPinnedById(id)
+            }
             niri_ipc::Action::MoveWindowToFloating { id: None } => Self::MoveWindowToFloating,
             niri_ipc::Action::MoveWindowToFloating { id: Some(id) } => {
                 Self::MoveWindowToFloatingById(id)

@@ -2141,6 +2141,35 @@ impl State {
                     self.niri.queue_redraw_all();
                 }
             }
+            Action::PinWindow | Action::UnpinWindow | Action::ToggleWindowPinned => {
+                let window = self.niri.layout.focus().map(|m| m.window.clone());
+                if let Some(window) = window {
+                    let pinned = match action {
+                        Action::PinWindow => true,
+                        Action::UnpinWindow => false,
+                        _ => !self.niri.layout.is_window_pinned(&window),
+                    };
+                    self.niri.layout.set_window_pinned(Some(&window), pinned);
+                    // FIXME: granular
+                    self.niri.queue_redraw_all();
+                }
+            }
+            Action::PinWindowById(id)
+            | Action::UnpinWindowById(id)
+            | Action::ToggleWindowPinnedById(id) => {
+                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = window.map(|(_, m)| m.window.clone());
+                if let Some(window) = window {
+                    let pinned = match action {
+                        Action::PinWindowById(_) => true,
+                        Action::UnpinWindowById(_) => false,
+                        _ => !self.niri.layout.is_window_pinned(&window),
+                    };
+                    self.niri.layout.set_window_pinned(Some(&window), pinned);
+                    // FIXME: granular
+                    self.niri.queue_redraw_all();
+                }
+            }
             Action::MoveWindowToFloating => {
                 self.niri.layout.set_window_floating(None, true);
                 // FIXME: granular

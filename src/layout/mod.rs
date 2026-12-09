@@ -243,6 +243,8 @@ pub trait LayoutElement {
     fn set_floating(&mut self, floating: bool);
     /// Tells the window whether the layout is hiding it.
     fn set_hidden(&mut self, _hidden: bool) {}
+    /// Tells the window whether it is pinned.
+    fn set_pinned(&mut self, _pinned: bool) {}
     fn set_bounds(&self, bounds: Size<i32, Logical>);
     fn is_ignoring_opacity_window_rule(&self) -> bool;
 
@@ -3218,6 +3220,35 @@ impl<W: LayoutElement> Layout<W> {
         }
     }
 
+    /// Pins or unpins a window; `None` is the focused one. A pinned window floats and follows its
+    /// monitor's active workspace, so it is there on every workspace of that monitor.
+    pub fn set_window_pinned(&mut self, window: Option<&W::Id>, pinned: bool) {
+        if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move {
+            if window.is_none() || window == Some(move_.tile.window().id()) {
+                return;
+            }
+        }
+
+        let window = match window {
+            Some(window) => window.clone(),
+            None => {
+                let Some(window) = self.focus() else {
+                    return;
+                };
+                window.id().clone()
+            }
+        };
+
+        if let Some(workspace) = self.workspaces_mut().find(|ws| ws.has_window(&window)) {
+            workspace.set_window_pinned(&window, pinned);
+        }
+    }
+
+    pub fn is_window_pinned(&self, window: &W::Id) -> bool {
+        self.workspaces()
+            .any(|(_, _, ws)| ws.is_window_pinned(window))
+    }
+
     pub fn is_window_hidden(&self, window: &W::Id) -> bool {
         self.workspaces()
             .any(|(_, _, ws)| ws.is_window_hidden(window))
@@ -4912,6 +4943,8 @@ impl<W: LayoutElement> Layout<W> {
                 ..
             } => {
                 for (idx, mon) in monitors.iter_mut().enumerate() {
+                    mon.carry_pinned_windows();
+
                     let is_active = self.is_active
                         && idx == *active_monitor_idx
                         && !matches!(self.interactive_move, Some(InteractiveMoveState::Moving(_)));
