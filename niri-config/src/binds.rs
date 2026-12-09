@@ -27,6 +27,8 @@ pub struct Bind {
     pub cooldown: Option<Duration>,
     pub allow_when_locked: bool,
     pub allow_inhibiting: bool,
+    /// Run the action when the key is released rather than when it is pressed.
+    pub release: bool,
     pub hotkey_overlay_title: Option<Option<String>>,
 }
 
@@ -778,7 +780,8 @@ where
     ) -> Result<Self, DecodeError<S>> {
         expect_only_children(node, ctx);
 
-        let mut seen_keys: HashMap<Key, &knuffel::ast::SpannedNode<S>> = HashMap::new();
+        // A key can have one bind for its press and one for its release.
+        let mut seen_keys: HashMap<(Key, bool), &knuffel::ast::SpannedNode<S>> = HashMap::new();
 
         let mut binds = Vec::new();
 
@@ -788,7 +791,7 @@ where
                     ctx.emit_error(e);
                 }
                 Ok(bind) => {
-                    match seen_keys.entry(bind.key) {
+                    match seen_keys.entry((bind.key, bind.release)) {
                         Entry::Occupied(entry) => {
                             // Even though it's technically incorrect, we use
                             // `DecodeError::Missing` here because it labels the bind with
@@ -851,6 +854,7 @@ where
         let mut allow_when_locked = false;
         let mut allow_when_locked_node = None;
         let mut allow_inhibiting = true;
+        let mut release = false;
         let mut hotkey_overlay_title = None;
         for (name, val) in &node.properties {
             match &***name {
@@ -868,6 +872,16 @@ where
                 }
                 "allow-inhibiting" => {
                     allow_inhibiting = knuffel::traits::DecodeScalar::decode(val, ctx)?;
+                }
+                "release" => {
+                    release = knuffel::traits::DecodeScalar::decode(val, ctx)?;
+                    if release && !matches!(key.trigger, Trigger::Keysym(_)) {
+                        ctx.emit_error(DecodeError::unexpected(
+                            name,
+                            "property",
+                            "release can only be set on keyboard binds",
+                        ));
+                    }
                 }
                 "hotkey-overlay-title" => {
                     hotkey_overlay_title = Some(knuffel::traits::DecodeScalar::decode(val, ctx)?);
@@ -894,6 +908,7 @@ where
             cooldown: None,
             allow_when_locked: false,
             allow_inhibiting: true,
+            release,
             hotkey_overlay_title: None,
         };
 
@@ -930,6 +945,7 @@ where
                         cooldown,
                         allow_when_locked,
                         allow_inhibiting,
+                        release,
                         hotkey_overlay_title,
                     })
                 }
@@ -1050,6 +1066,36 @@ impl FromStr for Key {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_release_binds() {
+        let parse = |text: &str| crate::Config::parse_mem(text).map(|config| config.binds.0);
+
+        // A key can have a bind for its press and one for its release.
+        let binds = parse(
+            r#"binds {
+                Mod+T { spawn "press"; }
+                Mod+T release=true { spawn "release"; }
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(binds.len(), 2);
+        assert_eq!(binds[0].key, binds[1].key);
+        assert!(!binds[0].release);
+        assert!(binds[1].release);
+
+        // But not two of either.
+        assert!(parse(
+            r#"binds {
+                Mod+T release=true { spawn "one"; }
+                Mod+T release=true { spawn "two"; }
+            }"#,
+        )
+        .is_err());
+
+        // Only keys are released.
+        assert!(parse(r#"binds { Mod+WheelScrollDown release=true { spawn "x"; } }"#).is_err());
+    }
 
     #[test]
     fn parse_xf86_screensaver() {

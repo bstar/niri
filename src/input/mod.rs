@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::cmp::min;
 use std::collections::hash_map::Entry;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use calloop::timer::{TimeoutAction, Timer};
@@ -515,6 +515,7 @@ impl State {
 
                     should_intercept_key(
                         &mut this.niri.suppressed_keys,
+                        &mut this.niri.release_binds,
                         bindings,
                         mod_key,
                         key_code,
@@ -550,6 +551,10 @@ impl State {
         };
 
         if !pressed {
+            // The only binds that come back from a key release are release binds.
+            if bind.release {
+                self.handle_bind(bind);
+            }
             return;
         }
 
@@ -3137,6 +3142,7 @@ impl State {
                                 cooldown: None,
                                 allow_when_locked: false,
                                 allow_inhibiting: false,
+                                release: false,
                                 hotkey_overlay_title: None,
                             });
                             let bind_right = Some(Bind {
@@ -3149,6 +3155,7 @@ impl State {
                                 cooldown: None,
                                 allow_when_locked: false,
                                 allow_inhibiting: false,
+                                release: false,
                                 hotkey_overlay_title: None,
                             });
                             (bind_left, bind_right)
@@ -3198,6 +3205,7 @@ impl State {
                             cooldown: Some(Duration::from_millis(50)),
                             allow_when_locked: false,
                             allow_inhibiting: false,
+                            release: false,
                             hotkey_overlay_title: None,
                         });
                         let bind_down = Some(Bind {
@@ -3210,6 +3218,7 @@ impl State {
                             cooldown: Some(Duration::from_millis(50)),
                             allow_when_locked: false,
                             allow_inhibiting: false,
+                            release: false,
                             hotkey_overlay_title: None,
                         });
                         (bind_up, bind_down)
@@ -3224,6 +3233,7 @@ impl State {
                             cooldown: Some(Duration::from_millis(50)),
                             allow_when_locked: false,
                             allow_inhibiting: false,
+                            release: false,
                             hotkey_overlay_title: None,
                         });
                         let bind_down = Some(Bind {
@@ -3236,6 +3246,7 @@ impl State {
                             cooldown: Some(Duration::from_millis(50)),
                             allow_when_locked: false,
                             allow_inhibiting: false,
+                            release: false,
                             hotkey_overlay_title: None,
                         });
                         (bind_up, bind_down)
@@ -4327,7 +4338,8 @@ impl State {
 #[allow(clippy::too_many_arguments)]
 fn should_intercept_key<'a>(
     suppressed_keys: &mut HashSet<Keycode>,
-    bindings: impl IntoIterator<Item = &'a Bind>,
+    release_binds: &mut HashMap<Keycode, Bind>,
+    bindings: impl IntoIterator<Item = &'a Bind> + Clone,
     mod_key: ModKey,
     key_code: Keycode,
     modified: Keysym,
@@ -4338,11 +4350,29 @@ fn should_intercept_key<'a>(
     disable_power_key_handling: bool,
     is_inhibiting_shortcuts: bool,
 ) -> FilterResult<Option<Bind>> {
-    // Actions are only triggered on presses, release of the key
-    // shouldn't try to intercept anything unless we have marked
-    // the key to suppress.
+    // Release of the key shouldn't try to intercept anything unless we have marked
+    // the key to suppress. A key with a release bind is marked on its press.
     if !pressed && !suppressed_keys.contains(&key_code) {
         return FilterResult::Forward;
+    }
+
+    // A release bind is picked when the key goes down, with the modifiers held at that moment,
+    // and runs when the key comes back up, whatever is held by then. This way a release bind on
+    // Mod+T still runs when Mod is let go first.
+    let mut armed = false;
+    if pressed {
+        release_binds.remove(&key_code);
+
+        // The screenshot UI owns the keyboard while it is open.
+        let release_bind = raw.filter(|_| !screenshot_ui.is_open()).and_then(|raw| {
+            find_configured_bind_on(bindings.clone(), mod_key, Trigger::Keysym(raw), mods, true)
+        });
+        if let Some(bind) = release_bind {
+            if !(is_inhibiting_shortcuts && bind.allow_inhibiting) {
+                release_binds.insert(key_code, bind);
+                armed = true;
+            }
+        }
     }
 
     let mut final_bind = find_bind(
@@ -4381,6 +4411,7 @@ fn should_intercept_key<'a>(
                     // But logically, nothing can inhibit its actions. Only opening it can be
                     // inhibited.
                     allow_inhibiting: false,
+                    release: false,
                     hotkey_overlay_title: None,
                 });
             }
@@ -4388,12 +4419,17 @@ fn should_intercept_key<'a>(
     }
 
     match (final_bind, pressed) {
-        (Some(bind), true) => {
-            if is_inhibiting_shortcuts && bind.allow_inhibiting {
-                FilterResult::Forward
-            } else {
+        (Some(bind), true) if !(is_inhibiting_shortcuts && bind.allow_inhibiting) => {
+            suppressed_keys.insert(key_code);
+            FilterResult::Intercept(Some(bind))
+        }
+        (_, true) => {
+            if armed {
+                // The press does nothing itself, but the client must not see half of a bind.
                 suppressed_keys.insert(key_code);
-                FilterResult::Intercept(Some(bind))
+                FilterResult::Intercept(None)
+            } else {
+                FilterResult::Forward
             }
         }
         (_, false) => {
@@ -4403,9 +4439,8 @@ fn should_intercept_key<'a>(
             // if it was inhibited on press (forwarded to the client), it wouldn't be suppressed,
             // so the release would already have been forwarded at the start of this function.
             suppressed_keys.remove(&key_code);
-            FilterResult::Intercept(None)
+            FilterResult::Intercept(release_binds.remove(&key_code))
         }
-        (None, true) => FilterResult::Forward,
     }
 }
 
@@ -4447,6 +4482,7 @@ fn find_bind<'a>(
             // It also makes no sense to inhibit the default power key handling.
             // Hardcoded binds must never be inhibited.
             allow_inhibiting: false,
+            release: false,
             hotkey_overlay_title: None,
         });
     }
@@ -4461,6 +4497,17 @@ fn find_configured_bind<'a>(
     trigger: Trigger,
     mods: ModifiersState,
 ) -> Option<Bind> {
+    find_configured_bind_on(bindings, mod_key, trigger, mods, false)
+}
+
+/// Finds the bind for a trigger: the one for its press, or the one for its release.
+fn find_configured_bind_on<'a>(
+    bindings: impl IntoIterator<Item = &'a Bind>,
+    mod_key: ModKey,
+    trigger: Trigger,
+    mods: ModifiersState,
+    release: bool,
+) -> Option<Bind> {
     // Handle configured binds.
     let mut modifiers = modifiers_from_state(mods);
 
@@ -4470,7 +4517,7 @@ fn find_configured_bind<'a>(
     }
 
     for bind in bindings {
-        if bind.key.trigger != trigger {
+        if bind.key.trigger != trigger || bind.release != release {
             continue;
         }
 
@@ -4682,6 +4729,7 @@ fn hardcoded_overview_bind(raw: Keysym, mods: ModifiersState) -> Option<Bind> {
         cooldown: None,
         allow_when_locked: false,
         allow_inhibiting: false,
+        release: false,
         hotkey_overlay_title: None,
     })
 }
@@ -5091,6 +5139,95 @@ mod tests {
     use crate::animation::Clock;
 
     #[test]
+    fn release_binds_run_on_key_release() {
+        let bind = |action, release| Bind {
+            key: Key {
+                trigger: Trigger::Keysym(Keysym::t),
+                modifiers: Modifiers::COMPOSITOR,
+            },
+            action,
+            repeat: true,
+            cooldown: None,
+            allow_when_locked: false,
+            allow_inhibiting: true,
+            release,
+            hotkey_overlay_title: None,
+        };
+        let press_and_release = vec![
+            bind(Action::CloseWindow, false),
+            bind(Action::ToggleOverview, true),
+        ];
+        let release_only = vec![bind(Action::ToggleOverview, true)];
+
+        let screenshot_ui = ScreenshotUi::new(Clock::default(), Default::default());
+        let key_code = Keycode::from(Keysym::t.raw() + 8u32);
+        let mut suppressed = HashSet::new();
+        let mut release_binds = HashMap::new();
+        let mut key = |bindings: &Vec<Bind>, mods: ModifiersState, pressed, inhibiting| {
+            let res = should_intercept_key(
+                &mut suppressed,
+                &mut release_binds,
+                bindings,
+                ModKey::Super,
+                key_code,
+                Keysym::t,
+                Some(Keysym::t),
+                pressed,
+                mods,
+                &screenshot_ui,
+                false,
+                inhibiting,
+            );
+            match res {
+                FilterResult::Forward => None,
+                FilterResult::Intercept(bind) => Some(bind.map(|bind| bind.action)),
+            }
+        };
+        let none = ModifiersState::default();
+        let logo = ModifiersState {
+            logo: true,
+            ..Default::default()
+        };
+
+        // The press runs the press bind, the release runs the release bind.
+        assert_eq!(
+            key(&press_and_release, logo, true, false),
+            Some(Some(Action::CloseWindow))
+        );
+        assert_eq!(
+            key(&press_and_release, logo, false, false),
+            Some(Some(Action::ToggleOverview))
+        );
+        // Nothing is left behind for the next release.
+        assert_eq!(key(&press_and_release, logo, false, false), None);
+
+        // The modifiers are those of the press: letting go of Mod first changes nothing.
+        assert_eq!(
+            key(&press_and_release, logo, true, false),
+            Some(Some(Action::CloseWindow))
+        );
+        assert_eq!(
+            key(&press_and_release, none, false, false),
+            Some(Some(Action::ToggleOverview))
+        );
+
+        // Without the modifier at the press, the key belongs to the client.
+        assert_eq!(key(&press_and_release, none, true, false), None);
+        assert_eq!(key(&press_and_release, logo, false, false), None);
+
+        // A release bind alone hides both halves of the key from the client.
+        assert_eq!(key(&release_only, logo, true, false), Some(None));
+        assert_eq!(
+            key(&release_only, logo, false, false),
+            Some(Some(Action::ToggleOverview))
+        );
+
+        // An inhibited release bind leaves the key to the client.
+        assert_eq!(key(&release_only, logo, true, true), None);
+        assert_eq!(key(&release_only, logo, false, true), None);
+    }
+
+    #[test]
     fn bindings_suppress_keys() {
         let close_keysym = Keysym::q;
         let bindings = Binds(vec![Bind {
@@ -5103,6 +5240,7 @@ mod tests {
             cooldown: None,
             allow_when_locked: false,
             allow_inhibiting: true,
+            release: false,
             hotkey_overlay_title: None,
         }]);
 
@@ -5120,6 +5258,7 @@ mod tests {
         let close_key_event = |suppr: &mut HashSet<Keycode>, mods: ModifiersState, pressed| {
             should_intercept_key(
                 suppr,
+                &mut HashMap::new(),
                 &bindings.0,
                 comp_mod,
                 close_key_code,
@@ -5137,6 +5276,7 @@ mod tests {
         let none_key_event = |suppr: &mut HashSet<Keycode>, mods: ModifiersState, pressed| {
             should_intercept_key(
                 suppr,
+                &mut HashMap::new(),
                 &bindings.0,
                 comp_mod,
                 Keycode::from(Keysym::l.raw() + 8),
@@ -5289,6 +5429,7 @@ mod tests {
                 cooldown: None,
                 allow_when_locked: false,
                 allow_inhibiting: true,
+                release: false,
                 hotkey_overlay_title: None,
             },
             Bind {
@@ -5301,6 +5442,7 @@ mod tests {
                 cooldown: None,
                 allow_when_locked: false,
                 allow_inhibiting: true,
+                release: false,
                 hotkey_overlay_title: None,
             },
             Bind {
@@ -5313,6 +5455,7 @@ mod tests {
                 cooldown: None,
                 allow_when_locked: false,
                 allow_inhibiting: true,
+                release: false,
                 hotkey_overlay_title: None,
             },
             Bind {
@@ -5325,6 +5468,7 @@ mod tests {
                 cooldown: None,
                 allow_when_locked: false,
                 allow_inhibiting: true,
+                release: false,
                 hotkey_overlay_title: None,
             },
             Bind {
@@ -5337,6 +5481,7 @@ mod tests {
                 cooldown: None,
                 allow_when_locked: false,
                 allow_inhibiting: true,
+                release: false,
                 hotkey_overlay_title: None,
             },
         ]);

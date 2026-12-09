@@ -416,3 +416,18 @@ binds {
     Super+Alt+L allow-inhibiting=false { spawn "swaylock"; }
 }
 ```
+
+### Binds on Key Release
+
+A keyboard bind with `release=true` runs when the key is released rather than when it is pressed.
+The same key can have one bind for its press and one for its release, which is how push-to-talk is done.
+
+```kdl
+binds {
+    Mod+F9 { spawn "voxtype" "record" "start"; }
+    Mod+F9 release=true { spawn "voxtype" "record" "stop"; }
+}
+```
+
+The modifiers are checked when the key is pressed, so the release bind still runs if you let go of the modifier first.
+Release binds don't repeat, and neither half of the key is sent to the window.
