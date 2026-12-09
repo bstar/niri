@@ -140,7 +140,24 @@ impl ResizeEdge {
     }
 }
 
+/// Patches this build carries on top of upstream niri, for clients that depend on them.
+///
+/// Reported at the end of the version string, as `+noa(a,b)`.
+pub const NOA_FEATURES: &[&str] = &[
+    "hide-window",
+    "release-binds",
+    "pin-window",
+    "idle-inhibit",
+    "focus-grab",
+    "global-shortcuts",
+    "dim-behind",
+];
+
 pub fn version() -> String {
+    format!("{} +noa({})", upstream_version(), NOA_FEATURES.join(","))
+}
+
+fn upstream_version() -> String {
     if let Some(v) = option_env!("NIRI_BUILD_VERSION_STRING") {
         return String::from(v);
     }
