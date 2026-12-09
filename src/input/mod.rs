@@ -2847,6 +2847,21 @@ impl State {
                 };
             }
 
+            // A click outside of a focus grab ends the grab and goes no further.
+            if self.niri.focus_grab_state.is_active() {
+                let under = self.niri.contents_under(pointer.current_location());
+                match under.surface {
+                    Some((surface, _)) if self.niri.focus_grab_state.accepts(&surface) => {
+                        self.niri.focus_grab_state.set_focus(&surface);
+                    }
+                    _ => {
+                        self.niri.focus_grab_state.clear();
+                        self.niri.suppressed_buttons.insert(button_code);
+                        return;
+                    }
+                }
+            }
+
             // We received an event for the regular pointer, so show it now.
             self.niri.pointer_visibility = PointerVisibility::Visible;
             self.niri.tablet_cursor_location = None;
@@ -4125,6 +4140,19 @@ impl State {
         let under = self.niri.contents_under(pos);
 
         let mod_key = self.backend.mod_key(&self.niri.config.borrow());
+
+        // A touch outside of a focus grab ends the grab and goes no further.
+        if self.niri.focus_grab_state.is_active() {
+            match &under.surface {
+                Some((surface, _)) if self.niri.focus_grab_state.accepts(surface) => {
+                    self.niri.focus_grab_state.set_focus(surface);
+                }
+                _ => {
+                    self.niri.focus_grab_state.clear();
+                    return;
+                }
+            }
+        }
 
         if self.niri.screenshot_ui.is_open() {
             if let Some(output) = under.output.clone() {

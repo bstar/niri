@@ -81,6 +81,7 @@ use crate::protocols::foreign_toplevel::{
     self, ForeignToplevelHandler, ForeignToplevelManagerState,
 };
 use crate::protocols::gamma_control::{GammaControlHandler, GammaControlManagerState};
+use crate::protocols::hyprland_focus_grab::{FocusGrabHandler, FocusGrabManagerState};
 use crate::protocols::mutter_x11_interop::MutterX11InteropHandler;
 use crate::protocols::output_management::{OutputManagementHandler, OutputManagementManagerState};
 use crate::protocols::screencopy::{Screencopy, ScreencopyHandler, ScreencopyManagerState};
@@ -92,8 +93,8 @@ use crate::protocols::virtual_pointer::{
 use crate::utils::{output_size, send_scale_transform};
 use crate::{
     delegate_ext_workspace, delegate_foreign_toplevel, delegate_gamma_control,
-    delegate_mutter_x11_interop, delegate_output_management, delegate_screencopy,
-    delegate_virtual_pointer,
+    delegate_hyprland_focus_grab, delegate_mutter_x11_interop, delegate_output_management,
+    delegate_screencopy, delegate_virtual_pointer,
 };
 
 pub const XDG_ACTIVATION_TOKEN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -859,5 +860,16 @@ delegate_output_management!(State);
 
 impl MutterX11InteropHandler for State {}
 delegate_mutter_x11_interop!(State);
+
+impl FocusGrabHandler for State {
+    fn focus_grab_state(&mut self) -> &mut FocusGrabManagerState {
+        &mut self.niri.focus_grab_state
+    }
+
+    fn focus_grab_current_focus(&self) -> Option<WlSurface> {
+        self.niri.keyboard_focus.surface().cloned()
+    }
+}
+delegate_hyprland_focus_grab!(State);
 
 delegate_single_pixel_buffer!(State);

@@ -147,6 +147,7 @@ use crate::niri_render_elements;
 use crate::protocols::ext_workspace::{self, ExtWorkspaceManagerState};
 use crate::protocols::foreign_toplevel::{self, ForeignToplevelManagerState};
 use crate::protocols::gamma_control::GammaControlManagerState;
+use crate::protocols::hyprland_focus_grab::FocusGrabManagerState;
 use crate::protocols::mutter_x11_interop::MutterX11InteropManagerState;
 use crate::protocols::output_management::OutputManagementManagerState;
 use crate::protocols::screencopy::{Screencopy, ScreencopyBuffer, ScreencopyManagerState};
@@ -311,6 +312,7 @@ pub struct Niri {
     pub gamma_control_manager_state: GammaControlManagerState,
     pub activation_state: XdgActivationState,
     pub mutter_x11_interop_state: MutterX11InteropManagerState,
+    pub focus_grab_state: FocusGrabManagerState,
 
     // This will not work as is outside of tests, so it is gated with #[cfg(test)] for now. In
     // particular, shaders will need to learn about the single pixel buffer. Also, it must be
@@ -517,6 +519,8 @@ pub enum KeyboardFocus {
     // Layout is focused by default if there's nothing else to focus.
     Layout { surface: Option<WlSurface> },
     LayerShell { surface: WlSurface },
+    // A client holds a focus grab; this is the surface of its whitelist that has the keyboard.
+    FocusGrab { surface: WlSurface },
     LockScreen { surface: Option<WlSurface> },
     ScreenshotUi,
     ExitConfirmDialog,
@@ -666,6 +670,7 @@ impl KeyboardFocus {
         match self {
             KeyboardFocus::Layout { surface } => surface.as_ref(),
             KeyboardFocus::LayerShell { surface } => Some(surface),
+            KeyboardFocus::FocusGrab { surface } => Some(surface),
             KeyboardFocus::LockScreen { surface } => surface.as_ref(),
             KeyboardFocus::ScreenshotUi => None,
             KeyboardFocus::ExitConfirmDialog => None,
@@ -678,6 +683,7 @@ impl KeyboardFocus {
         match self {
             KeyboardFocus::Layout { surface } => surface,
             KeyboardFocus::LayerShell { surface } => Some(surface),
+            KeyboardFocus::FocusGrab { surface } => Some(surface),
             KeyboardFocus::LockScreen { surface } => surface,
             KeyboardFocus::ScreenshotUi => None,
             KeyboardFocus::ExitConfirmDialog => None,
@@ -1135,6 +1141,17 @@ impl State {
             }
         }
 
+        // A focus grab ends when its surfaces are gone, and when something that takes all of the
+        // input comes up.
+        self.niri.focus_grab_state.refresh();
+        if self.niri.exit_confirm_dialog.is_open()
+            || self.niri.is_locked()
+            || self.niri.screenshot_ui.is_open()
+            || self.niri.window_mru_ui.is_open()
+        {
+            self.niri.focus_grab_state.clear();
+        }
+
         // Compute the current focus.
         let focus = if self.niri.exit_confirm_dialog.is_open() {
             KeyboardFocus::ExitConfirmDialog
@@ -1146,6 +1163,10 @@ impl State {
             KeyboardFocus::ScreenshotUi
         } else if self.niri.window_mru_ui.is_open() {
             KeyboardFocus::Mru
+        } else if let Some(surface) = self.niri.focus_grab_state.focus() {
+            KeyboardFocus::FocusGrab {
+                surface: surface.clone(),
+            }
         } else if let Some(output) = self.niri.layout.active_output() {
             let mon = self.niri.layout.monitor_for_output(output).unwrap();
             let layers = layer_map_for_output(output);
@@ -1308,7 +1329,10 @@ impl State {
             }
 
             if let Some(grab) = self.niri.popup_grab.as_mut() {
-                if grab.has_keyboard_grab && Some(&grab.root) != focus.surface() {
+                // A popup of a surface in a focus grab keeps its own grab.
+                let in_focus_grab = matches!(focus, KeyboardFocus::FocusGrab { .. })
+                    && self.niri.focus_grab_state.accepts(&grab.root);
+                if grab.has_keyboard_grab && Some(&grab.root) != focus.surface() && !in_focus_grab {
                     trace!(
                         "grab root {:?} is not the new focus {:?}, ungrabbing",
                         grab.root,
@@ -2367,6 +2391,8 @@ impl Niri {
 
         let mutter_x11_interop_state =
             MutterX11InteropManagerState::new::<State, _>(&display_handle, move |_| true);
+        let focus_grab_state =
+            FocusGrabManagerState::new::<State, _>(&display_handle, move |_| true);
 
         #[cfg(test)]
         let single_pixel_buffer_state = SinglePixelBufferState::new::<State>(&display_handle);
@@ -2562,6 +2588,7 @@ impl Niri {
             gamma_control_manager_state,
             activation_state,
             mutter_x11_interop_state,
+            focus_grab_state,
             #[cfg(test)]
             single_pixel_buffer_state,
 
@@ -3977,6 +4004,7 @@ impl Niri {
         let layout_is_active = match &self.keyboard_focus {
             KeyboardFocus::Layout { .. } => true,
             KeyboardFocus::LayerShell { .. } => false,
+            KeyboardFocus::FocusGrab { .. } => false,
 
             // Draw layout as active in these cases to reduce unnecessary window animations.
             // There's no confusion because these are both fullscreen modes.
