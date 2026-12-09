@@ -622,6 +622,19 @@ pub enum BlockOutFrom {
     ScreenCapture,
 }
 
+/// When a window keeps the session from going idle.
+#[derive(knuffel::DecodeScalar, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdleInhibit {
+    /// Never; undoes an earlier rule.
+    Off,
+    /// For as long as the window is open.
+    Always,
+    /// While the window has the keyboard focus.
+    Focus,
+    /// While the window is fullscreen on a workspace that is showing.
+    Fullscreen,
+}
+
 #[derive(knuffel::Decode, Debug, Default, Clone, Copy, PartialEq)]
 pub struct BorderRule {
     #[knuffel(child)]

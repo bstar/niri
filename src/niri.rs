@@ -15,8 +15,8 @@ use anyhow::{bail, ensure, Context};
 use calloop::futures::Scheduler;
 use niri_config::debug::PreviewRender;
 use niri_config::{
-    Bind, Config, FloatOrInt, Key, Modifiers, OutputName, TrackLayout, WarpMouseToFocusMode,
-    WorkspaceReference, Xkb,
+    Bind, Config, FloatOrInt, IdleInhibit, Key, Modifiers, OutputName, TrackLayout,
+    WarpMouseToFocusMode, WorkspaceReference, Xkb,
 };
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::input::Keycode;
@@ -3993,6 +3993,31 @@ impl Niri {
         self.layout.refresh(layout_is_active);
     }
 
+    /// Whether a window with the `idle-inhibit` rule is in the state the rule asks for.
+    fn is_idle_inhibited_by_window_rule(&self) -> bool {
+        let rule = |mapped: &Mapped| mapped.rules().idle_inhibit;
+
+        if self
+            .layout
+            .windows()
+            .any(|(_, mapped)| rule(mapped) == Some(IdleInhibit::Always))
+        {
+            return true;
+        }
+
+        // Only what is on screen counts for the rest: a fullscreen video on a workspace that
+        // isn't showing shouldn't keep the screen on.
+        self.layout.monitors().any(|mon| {
+            mon.active_workspace_ref()
+                .windows()
+                .any(|mapped| match rule(mapped) {
+                    Some(IdleInhibit::Focus) => mapped.is_focused(),
+                    Some(IdleInhibit::Fullscreen) => mapped.sizing_mode().is_fullscreen(),
+                    _ => false,
+                })
+        })
+    }
+
     pub fn refresh_idle_inhibit(&mut self) {
         let _span = tracy_client::span!("Niri::refresh_idle_inhibit");
 
@@ -4003,7 +4028,8 @@ impl Niri {
                 with_states(surface, |states| {
                     surface_primary_scanout_output(surface, states).is_some()
                 })
-            });
+            })
+            || self.is_idle_inhibited_by_window_rule();
         self.idle_notifier_state.set_is_inhibited(is_inhibited);
     }
 

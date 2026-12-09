@@ -55,6 +55,7 @@ window-rule {
     opacity 0.5
     block-out-from "screencast"
     // block-out-from "screen-capture"
+    idle-inhibit "fullscreen"
     variable-refresh-rate true
     default-column-display "tabbed"
     default-floating-position x=100 y=200 relative-to="bottom-left"
@@ -630,6 +631,26 @@ window-rule {
     opacity 0.95
 }
 ```
+
+#### `idle-inhibit`
+
+Keep the session from going idle (dimming, locking, suspending) on behalf of a window that doesn't ask for it itself.
+
+- `"always"`: for as long as the window is open;
+- `"focus"`: while the window has the keyboard focus;
+- `"fullscreen"`: while the window is fullscreen on a workspace that is showing;
+- `"off"`: never, to undo an earlier rule.
+
+```kdl
+// Games don't count the gamepad as activity.
+window-rule {
+    match app-id="^steam_app_"
+
+    idle-inhibit "fullscreen"
+}
+```
+
+This has no effect on windows that inhibit idling themselves, like most video players.
 
 #### `variable-refresh-rate`
 
