@@ -5,6 +5,7 @@ use std::rc::Rc;
 use niri_config::utils::MergeWith as _;
 use niri_config::{PresetSize, RelativeTo};
 use niri_ipc::{PositionChange, SizeChange, WindowLayout};
+use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Point, Rectangle, Scale, Serial, Size};
 
@@ -18,6 +19,7 @@ use super::{
 use crate::animation::{Animation, Clock};
 use crate::niri_render_elements;
 use crate::render_helpers::renderer::NiriRenderer;
+use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::xray::XrayPos;
 use crate::render_helpers::RenderCtx;
 use crate::utils::transaction::TransactionBlocker;
@@ -53,6 +55,9 @@ pub struct FloatingSpace<W: LayoutElement> {
     /// Windows in the closing animation.
     closing_windows: Vec<ClosingWindow>,
 
+    /// Drawn under the lowest showing tile that dims what is behind it.
+    dim_buffer: SolidColorBuffer,
+
     /// View size for this space.
     view_size: Size<f64, Logical>,
 
@@ -73,6 +78,7 @@ niri_render_elements! {
     FloatingSpaceRenderElement<R> => {
         Tile = TileRenderElement<R>,
         ClosingWindow = ClosingWindowRenderElement,
+        Dim = SolidColorRenderElement,
     }
 }
 
@@ -218,6 +224,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
             active_window_id: None,
             interactive_resize: None,
             closing_windows: Vec::new(),
+            dim_buffer: SolidColorBuffer::new(view_size, [0., 0., 0., 1.]),
             view_size,
             working_area,
             scale,
@@ -239,6 +246,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
             data.update_config(working_area);
         }
 
+        self.dim_buffer.resize(view_size);
         self.view_size = view_size;
         self.working_area = working_area;
         self.scale = scale;
@@ -1175,8 +1183,17 @@ impl<W: LayoutElement> FloatingSpace<W> {
             push(elem.into());
         }
 
+        // The dimming goes right under the lowest tile that asks for it, so it covers the
+        // floating windows below as well as the scrolling layout.
+        let dim_under = self
+            .visible_tiles_with_render_positions()
+            .enumerate()
+            .filter(|(_, (tile, _))| tile.dim_behind > 0.)
+            .last()
+            .map(|(idx, (tile, _))| (idx, tile.dim_behind));
+
         let active = self.active_window_id.clone();
-        for (tile, tile_pos) in self.visible_tiles_with_render_positions() {
+        for (idx, (tile, tile_pos)) in self.visible_tiles_with_render_positions().enumerate() {
             // For the active tile, draw the focus ring.
             let focus_ring = focus_ring && Some(tile.window().id()) == active.as_ref();
 
@@ -1184,6 +1201,16 @@ impl<W: LayoutElement> FloatingSpace<W> {
             tile.render(ctx.r(), tile_pos, xray_pos, focus_ring, &mut |elem| {
                 push(elem.into())
             });
+
+            if let Some((_, amount)) = dim_under.filter(|(under, _)| *under == idx) {
+                let elem = SolidColorRenderElement::from_buffer(
+                    &self.dim_buffer,
+                    Point::new(0., 0.),
+                    amount,
+                    Kind::Unspecified,
+                );
+                push(elem.into());
+            }
         }
     }
 

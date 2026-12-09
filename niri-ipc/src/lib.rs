@@ -830,6 +830,18 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(long))]
         id: u64,
     },
+    /// Dim what is behind a window while it floats and is showing.
+    SetWindowDimBehind {
+        /// Id of the window to dim behind.
+        ///
+        /// If `None`, uses the focused window.
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+
+        /// How dark, from 0 (no dimming) to 1 (black).
+        #[cfg_attr(feature = "clap", arg())]
+        amount: f64,
+    },
     /// Pin a window: it becomes floating and is shown on every workspace of its monitor.
     PinWindow {
         /// Id of the window to pin.

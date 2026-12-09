@@ -1472,6 +1472,16 @@ impl<W: LayoutElement> Workspace<W> {
         self.floating.is_hidden(id)
     }
 
+    /// Sets how much a window dims what is behind it. The dimming is drawn only while the window
+    /// floats, but a tiled window remembers it for when it does.
+    pub fn set_window_dim_behind(&mut self, id: &W::Id, amount: f64) -> bool {
+        let Some(tile) = self.tiles_mut().find(|tile| tile.window().id() == id) else {
+            return false;
+        };
+        tile.dim_behind = amount.clamp(0., 1.) as f32;
+        true
+    }
+
     /// Hides or shows a window. Hiding a tiled window makes it floating first, since only the
     /// floating space can keep a window without giving it a place.
     pub fn set_window_hidden(&mut self, id: &W::Id, hidden: bool) -> bool {

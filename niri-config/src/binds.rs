@@ -341,6 +341,12 @@ pub enum Action {
     HideWindowById(u64),
     #[knuffel(skip)]
     ShowWindowById(u64),
+    SetWindowDimBehind(#[knuffel(argument)] f64),
+    #[knuffel(skip)]
+    SetWindowDimBehindById {
+        id: u64,
+        amount: f64,
+    },
     PinWindow,
     #[knuffel(skip)]
     PinWindowById(u64),
@@ -685,6 +691,13 @@ impl From<niri_ipc::Action> for Action {
             niri_ipc::Action::HideWindow { id: None } => Self::HideWindow,
             niri_ipc::Action::HideWindow { id: Some(id) } => Self::HideWindowById(id),
             niri_ipc::Action::ShowWindow { id } => Self::ShowWindowById(id),
+            niri_ipc::Action::SetWindowDimBehind { id: None, amount } => {
+                Self::SetWindowDimBehind(amount)
+            }
+            niri_ipc::Action::SetWindowDimBehind {
+                id: Some(id),
+                amount,
+            } => Self::SetWindowDimBehindById { id, amount },
             niri_ipc::Action::PinWindow { id: None } => Self::PinWindow,
             niri_ipc::Action::PinWindow { id: Some(id) } => Self::PinWindowById(id),
             niri_ipc::Action::UnpinWindow { id: None } => Self::UnpinWindow,

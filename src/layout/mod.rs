@@ -3220,6 +3220,20 @@ impl<W: LayoutElement> Layout<W> {
         }
     }
 
+    /// Sets how much a window dims what is behind it while it floats; 0 is no dimming.
+    pub fn set_window_dim_behind(&mut self, window: &W::Id, amount: f64) {
+        if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move {
+            if window == move_.tile.window().id() {
+                move_.tile.dim_behind = amount.clamp(0., 1.) as f32;
+                return;
+            }
+        }
+
+        if let Some(workspace) = self.workspaces_mut().find(|ws| ws.has_window(window)) {
+            workspace.set_window_dim_behind(window, amount);
+        }
+    }
+
     /// Pins or unpins a window; `None` is the focused one. A pinned window floats and follows its
     /// monitor's active workspace, so it is there on every workspace of that monitor.
     pub fn set_window_pinned(&mut self, window: Option<&W::Id>, pinned: bool) {

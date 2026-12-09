@@ -30,3 +30,17 @@ binds {
 Pinning a tiled window makes it floating first.
 The `open-pinned true` window rule opens a window pinned.
 Windows report `is_pinned` in `niri msg windows`.
+
+### Dimming behind a window
+
+A floating window can darken everything behind it on its workspace, the tiled windows and the floating windows below it, to set itself apart: a scratchpad or a drop-down terminal.
+
+```kdl
+binds {
+    Mod+D { set-window-dim-behind 0.6; }
+}
+```
+
+The amount goes from 0, no dimming, to 1, black, and the action takes `--id` over IPC.
+The dimming is there while the window floats and is showing; when several windows dim, the lowest one decides where the dimming goes and how dark it is.
+Layer-shell surfaces such as a bar aren't dimmed.

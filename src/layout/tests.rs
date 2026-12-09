@@ -627,6 +627,12 @@ enum Op {
         id: Option<usize>,
         pinned: bool,
     },
+    SetWindowDimBehind {
+        #[proptest(strategy = "1..=5usize")]
+        id: usize,
+        #[proptest(strategy = "prop_oneof![Just(0.), Just(0.6), Just(2.)]")]
+        amount: f64,
+    },
     SetWindowHidden {
         #[proptest(strategy = "proptest::option::of(1..=5usize)")]
         id: Option<usize>,
@@ -1364,6 +1370,9 @@ impl Op {
             Op::SetWindowPinned { id, pinned } => {
                 let id = id.filter(|id| layout.has_window(id));
                 layout.set_window_pinned(id.as_ref(), pinned);
+            }
+            Op::SetWindowDimBehind { id, amount } => {
+                layout.set_window_dim_behind(&id, amount);
             }
             Op::SetWindowHidden { id, hidden } => {
                 let id = id.filter(|id| layout.has_window(id));
