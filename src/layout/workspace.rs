@@ -642,7 +642,9 @@ impl<W: LayoutElement> Workspace<W> {
                 }
             }
             WorkspaceAddWindowTarget::NextTo(next_to) => {
-                let activate = activate.map_smart(|| self.active_window().unwrap().id() == next_to);
+                // There is no active window when every window here is hidden.
+                let activate = activate
+                    .map_smart(|| self.active_window().is_some_and(|win| win.id() == next_to));
 
                 let floating_has_window = self.floating.has_window(next_to);
 
@@ -1445,6 +1447,33 @@ impl<W: LayoutElement> Workspace<W> {
         tile.animate_move_from(render_pos - new_render_pos);
     }
 
+    pub fn is_window_hidden(&self, id: &W::Id) -> bool {
+        self.floating.is_hidden(id)
+    }
+
+    /// Hides or shows a window. Hiding a tiled window makes it floating first, since only the
+    /// floating space can keep a window without giving it a place.
+    pub fn set_window_hidden(&mut self, id: &W::Id, hidden: bool) -> bool {
+        if !self.floating.has_window(id) {
+            if !hidden || !self.scrolling.tiles().any(|tile| tile.window().id() == id) {
+                return false;
+            }
+            self.toggle_window_floating(Some(id));
+        }
+
+        if !self.floating.set_hidden(id, hidden) {
+            return false;
+        }
+
+        if hidden {
+            self.update_focus_floating_tiling_after_removing(true);
+        } else if self.scrolling.is_empty() {
+            self.floating_is_active = FloatingActive::Yes;
+        }
+
+        true
+    }
+
     pub fn set_window_floating(&mut self, id: Option<&W::Id>, floating: bool) {
         if id.map_or(self.floating_is_active.get(), |id| {
             self.floating.has_window(id)
@@ -1587,9 +1616,9 @@ impl<W: LayoutElement> Workspace<W> {
     ) -> impl Iterator<Item = (&Tile<W>, Point<f64, Logical>, bool)> {
         let scrolling = self.scrolling.tiles_with_render_positions();
 
-        let floating = self.floating.tiles_with_render_positions();
+        let floating = self.floating.tiles_with_render_positions_and_hidden();
         let visible = self.is_floating_visible();
-        let floating = floating.map(move |(tile, pos)| (tile, pos, visible));
+        let floating = floating.map(move |(tile, pos, hidden)| (tile, pos, visible && !hidden));
 
         floating.chain(scrolling)
     }
@@ -1758,7 +1787,7 @@ impl<W: LayoutElement> Workspace<W> {
         if self.is_floating_visible() {
             if let Some(rv) = self
                 .floating
-                .tiles_with_render_positions()
+                .visible_tiles_with_render_positions()
                 .find_map(|(tile, tile_pos)| HitType::hit_tile(tile, tile_pos, pos))
             {
                 return Some(rv);

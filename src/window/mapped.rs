@@ -97,6 +97,9 @@ pub struct Mapped {
     /// Whether this window is floating.
     is_floating: bool,
 
+    /// Whether the layout is hiding this window.
+    is_hidden: bool,
+
     /// Whether this window is a target of a window cast.
     is_window_cast_target: bool,
 
@@ -289,6 +292,7 @@ impl Mapped {
             is_focused: false,
             is_active_in_column: true,
             is_floating: false,
+            is_hidden: false,
             is_window_cast_target: false,
             ignore_opacity_window_rule: false,
             block_out_buffer: RefCell::new(SolidColorBuffer::new((0., 0.), [0., 0., 0., 1.])),
@@ -377,6 +381,10 @@ impl Mapped {
 
     pub fn is_floating(&self) -> bool {
         self.is_floating
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.is_hidden
     }
 
     pub fn is_window_cast_target(&self) -> bool {
@@ -999,6 +1007,10 @@ impl LayoutElement for Mapped {
         let changed = self.is_floating != floating;
         self.is_floating = floating;
         self.need_to_recompute_rules |= changed;
+    }
+
+    fn set_hidden(&mut self, hidden: bool) {
+        self.is_hidden = hidden;
     }
 
     fn set_bounds(&self, bounds: Size<i32, Logical>) {

@@ -241,6 +241,8 @@ pub trait LayoutElement {
     fn set_activated(&mut self, active: bool);
     fn set_active_in_column(&mut self, active: bool);
     fn set_floating(&mut self, floating: bool);
+    /// Tells the window whether the layout is hiding it.
+    fn set_hidden(&mut self, _hidden: bool) {}
     fn set_bounds(&self, bounds: Size<i32, Logical>);
     fn is_ignoring_opacity_window_rule(&self) -> bool;
 
@@ -3190,6 +3192,35 @@ impl<W: LayoutElement> Layout<W> {
             return;
         };
         workspace.toggle_window_floating(window);
+    }
+
+    /// Hides or shows a window; `None` is the focused one. A hidden window keeps its workspace
+    /// but isn't drawn and can't be focused until it is shown or activated.
+    pub fn set_window_hidden(&mut self, window: Option<&W::Id>, hidden: bool) {
+        if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move {
+            if window.is_none() || window == Some(move_.tile.window().id()) {
+                return;
+            }
+        }
+
+        let window = match window {
+            Some(window) => window.clone(),
+            None => {
+                let Some(window) = self.focus() else {
+                    return;
+                };
+                window.id().clone()
+            }
+        };
+
+        if let Some(workspace) = self.workspaces_mut().find(|ws| ws.has_window(&window)) {
+            workspace.set_window_hidden(&window, hidden);
+        }
+    }
+
+    pub fn is_window_hidden(&self, window: &W::Id) -> bool {
+        self.workspaces()
+            .any(|(_, _, ws)| ws.is_window_hidden(window))
     }
 
     pub fn set_window_floating(&mut self, window: Option<&W::Id>, floating: bool) {

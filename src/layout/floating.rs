@@ -92,6 +92,10 @@ struct Data {
 
     /// Working area used for conversions.
     working_area: Rectangle<f64, Logical>,
+
+    /// Whether the tile is hidden: kept in the space, but not drawn, not hit by the pointer and
+    /// never active.
+    hidden: bool,
 }
 
 impl Data {
@@ -105,6 +109,7 @@ impl Data {
             logical_pos: Point::default(),
             size: Size::default(),
             working_area,
+            hidden: false,
         };
         rv.update(tile);
         rv.set_logical_pos(logical_pos);
@@ -309,6 +314,75 @@ impl<W: LayoutElement> FloatingSpace<W> {
         })
     }
 
+    /// Like `tiles_with_render_positions()`, with whether each tile is hidden.
+    pub fn tiles_with_render_positions_and_hidden(
+        &self,
+    ) -> impl Iterator<Item = (&Tile<W>, Point<f64, Logical>, bool)> {
+        let hidden = self.data.iter().map(|d| d.hidden);
+        zip(self.tiles_with_render_positions(), hidden)
+            .map(|((tile, pos), hidden)| (tile, pos, hidden))
+    }
+
+    /// Tiles that aren't hidden, with their render positions.
+    pub fn visible_tiles_with_render_positions(
+        &self,
+    ) -> impl Iterator<Item = (&Tile<W>, Point<f64, Logical>)> {
+        self.tiles_with_render_positions_and_hidden()
+            .filter(|(_, _, hidden)| !hidden)
+            .map(|(tile, pos, _)| (tile, pos))
+    }
+
+    fn visible_tiles_with_offsets(
+        &self,
+    ) -> impl Iterator<Item = (&Tile<W>, Point<f64, Logical>)> + '_ {
+        zip(&self.tiles, &self.data)
+            .filter(|(_, data)| !data.hidden)
+            .map(|(tile, data)| (tile, data.logical_pos))
+    }
+
+    fn has_visible(&self) -> bool {
+        self.data.iter().any(|data| !data.hidden)
+    }
+
+    fn topmost_visible(&self) -> Option<W::Id> {
+        self.visible_tiles_with_offsets()
+            .next()
+            .map(|(tile, _)| tile.window().id().clone())
+    }
+
+    pub fn is_hidden(&self, id: &W::Id) -> bool {
+        self.idx_of(id).is_some_and(|idx| self.data[idx].hidden)
+    }
+
+    /// Hides or shows a window. Returns whether anything changed.
+    ///
+    /// A hidden window stays in the space, keeping its size and position. Activating it shows it
+    /// again.
+    pub fn set_hidden(&mut self, id: &W::Id, hidden: bool) -> bool {
+        let Some(idx) = self.idx_of(id) else {
+            return false;
+        };
+        if self.data[idx].hidden == hidden {
+            return false;
+        }
+        self.data[idx].hidden = hidden;
+
+        if hidden {
+            if self.active_window_id.as_ref() == Some(id) {
+                self.active_window_id = self.topmost_visible();
+            }
+            if let Some(resize) = &self.interactive_resize {
+                if id == &resize.window {
+                    self.interactive_resize = None;
+                }
+            }
+        } else if self.active_window_id.is_none() {
+            self.active_window_id = Some(id.clone());
+        }
+
+        true
+    }
+
     pub fn tiles_with_render_positions_mut(
         &mut self,
         round: bool,
@@ -349,7 +423,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
     ///
     /// During animations, assumes the final tile position.
     pub fn active_tile_visual_rectangle(&self) -> Option<Rectangle<f64, Logical>> {
-        let (tile, offset) = self.tiles_with_offsets().next()?;
+        let (tile, offset) = self.visible_tiles_with_offsets().next()?;
 
         let tile_size = tile.tile_size();
         let tile_rect = Rectangle::new(offset, tile_size);
@@ -375,6 +449,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
         self.tiles.iter().position(|tile| tile.window().id() == id)
     }
 
+    #[cfg(test)]
     fn contains(&self, id: &W::Id) -> bool {
         self.idx_of(id).is_some()
     }
@@ -399,8 +474,9 @@ impl<W: LayoutElement> FloatingSpace<W> {
         self.tiles.iter().any(|tile| tile.window().id() == id)
     }
 
+    /// Whether there is nothing to show or focus here. Hidden windows don't count.
     pub fn is_empty(&self) -> bool {
-        self.tiles.is_empty()
+        !self.has_visible()
     }
 
     pub fn add_tile(&mut self, tile: Tile<W>, activate: bool) {
@@ -433,7 +509,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
         win.request_size_once(size, true);
 
-        if activate || self.tiles.is_empty() {
+        if activate || !self.data.iter().any(|data| !data.hidden) {
             self.active_window_id = Some(win.id().clone());
         }
 
@@ -511,12 +587,11 @@ impl<W: LayoutElement> FloatingSpace<W> {
         let mut tile = self.tiles.remove(idx);
         let data = self.data.remove(idx);
 
-        if self.tiles.is_empty() {
-            self.active_window_id = None;
-        } else if Some(tile.window().id()) == self.active_window_id.as_ref() {
-            // The active tile was removed, make the topmost tile active.
-            self.active_window_id = Some(self.tiles[0].window().id().clone());
+        if Some(tile.window().id()) == self.active_window_id.as_ref() {
+            // The active tile was removed, make the topmost visible tile active.
+            self.active_window_id = self.topmost_visible();
         }
+        tile.window_mut().set_hidden(false);
 
         // Stop interactive resize.
         if let Some(resize) = &self.interactive_resize {
@@ -547,6 +622,10 @@ impl<W: LayoutElement> FloatingSpace<W> {
         id: &W::Id,
         blocker: TransactionBlocker,
     ) {
+        if self.is_hidden(id) {
+            return;
+        }
+
         let (tile, tile_pos) = self
             .tiles_with_render_positions_mut(false)
             .find(|(tile, _)| tile.window().id() == id)
@@ -562,10 +641,11 @@ impl<W: LayoutElement> FloatingSpace<W> {
     }
 
     pub fn activate_window_without_raising(&mut self, id: &W::Id) -> bool {
-        if !self.contains(id) {
+        let Some(idx) = self.idx_of(id) else {
             return false;
-        }
+        };
 
+        self.data[idx].hidden = false;
         self.active_window_id = Some(id.clone());
         true
     }
@@ -575,6 +655,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
             return false;
         };
 
+        self.data[idx].hidden = false;
         self.raise_window(idx, 0);
         self.active_window_id = Some(id.clone());
         self.bring_up_descendants_of(0);
@@ -846,7 +927,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
         let center = self.data[active_idx].center();
 
         let result = zip(&self.tiles, &self.data)
-            .filter(|(tile, _)| tile.window().id() != active_id)
+            .filter(|(tile, data)| tile.window().id() != active_id && !data.hidden)
             .map(|(tile, data)| (tile, distance(center, data.center())))
             .filter(|(_, dist)| *dist > 0.)
             .min_by(|(_, dist_a), (_, dist_b)| f64::total_cmp(dist_a, dist_b));
@@ -877,7 +958,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
     pub fn focus_leftmost(&mut self) {
         let result = self
-            .tiles_with_offsets()
+            .visible_tiles_with_offsets()
             .min_by(|(_, pos_a), (_, pos_b)| f64::total_cmp(&pos_a.x, &pos_b.x));
         if let Some((tile, _)) = result {
             let id = tile.window().id().clone();
@@ -887,7 +968,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
     pub fn focus_rightmost(&mut self) {
         let result = self
-            .tiles_with_offsets()
+            .visible_tiles_with_offsets()
             .max_by(|(_, pos_a), (_, pos_b)| f64::total_cmp(&pos_a.x, &pos_b.x));
         if let Some((tile, _)) = result {
             let id = tile.window().id().clone();
@@ -897,7 +978,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
     pub fn focus_topmost(&mut self) {
         let result = self
-            .tiles_with_offsets()
+            .visible_tiles_with_offsets()
             .min_by(|(_, pos_a), (_, pos_b)| f64::total_cmp(&pos_a.y, &pos_b.y));
         if let Some((tile, _)) = result {
             let id = tile.window().id().clone();
@@ -907,7 +988,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
     pub fn focus_bottommost(&mut self) {
         let result = self
-            .tiles_with_offsets()
+            .visible_tiles_with_offsets()
             .max_by(|(_, pos_a), (_, pos_b)| f64::total_cmp(&pos_a.y, &pos_b.y));
         if let Some((tile, _)) = result {
             let id = tile.window().id().clone();
@@ -1074,7 +1155,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
         }
 
         let active = self.active_window_id.clone();
-        for (tile, tile_pos) in self.tiles_with_render_positions() {
+        for (tile, tile_pos) in self.visible_tiles_with_render_positions() {
             // For the active tile, draw the focus ring.
             let focus_ring = focus_ring && Some(tile.window().id()) == active.as_ref();
 
@@ -1086,6 +1167,10 @@ impl<W: LayoutElement> FloatingSpace<W> {
     }
 
     pub fn interactive_resize_begin(&mut self, window: W::Id, edges: ResizeEdge) -> bool {
+        if self.is_hidden(&window) {
+            return false;
+        }
+
         if self.interactive_resize.is_some() {
             return false;
         }
@@ -1163,11 +1248,12 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
     pub fn refresh(&mut self, is_active: bool, is_focused: bool) {
         let active = self.active_window_id.clone();
-        for tile in &mut self.tiles {
+        for (tile, data) in zip(&mut self.tiles, &self.data) {
             let win = tile.window_mut();
 
             win.set_active_in_column(true);
             win.set_floating(true);
+            win.set_hidden(data.hidden);
 
             let mut is_active = is_active && Some(win.id()) == active.as_ref();
             if self.options.deactivate_unfocused_windows {
@@ -1373,10 +1459,14 @@ impl<W: LayoutElement> FloatingSpace<W> {
         }
 
         if let Some(id) = &self.active_window_id {
-            assert!(!self.tiles.is_empty());
             assert!(self.contains(id), "active window must be present in tiles");
+            assert!(!self.is_hidden(id), "active window must not be hidden");
         } else {
-            assert!(self.tiles.is_empty());
+            assert!(!self.has_visible(), "a visible window must be active");
+        }
+
+        if let Some(resize) = &self.interactive_resize {
+            assert!(!self.is_hidden(&resize.window));
         }
 
         if let Some(resize) = &self.interactive_resize {

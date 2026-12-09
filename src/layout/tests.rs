@@ -622,6 +622,11 @@ enum Op {
         id: Option<usize>,
         floating: bool,
     },
+    SetWindowHidden {
+        #[proptest(strategy = "proptest::option::of(1..=5usize)")]
+        id: Option<usize>,
+        hidden: bool,
+    },
     FocusFloating,
     FocusTiling,
     SwitchFocusFloatingTiling,
@@ -1350,6 +1355,10 @@ impl Op {
             Op::ToggleWindowFloating { id } => {
                 let id = id.filter(|id| layout.has_window(id));
                 layout.toggle_window_floating(id.as_ref());
+            }
+            Op::SetWindowHidden { id, hidden } => {
+                let id = id.filter(|id| layout.has_window(id));
+                layout.set_window_hidden(id.as_ref(), hidden);
             }
             Op::SetWindowFloating { id, floating } => {
                 let id = id.filter(|id| layout.has_window(id));
@@ -3046,6 +3055,52 @@ fn set_width_fixed_negative() {
         Op::SetColumnWidth(SizeChange::SetFixed(-100)),
     ];
     check_ops(ops);
+}
+
+#[test]
+fn hidden_window_is_kept_but_not_focused() {
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::AddWindow {
+            params: TestWindowParams::new(2),
+        },
+        Op::SetWindowHidden {
+            id: None,
+            hidden: true,
+        },
+    ];
+    let mut layout = check_ops(ops);
+
+    // The tiled window was floated and hidden; focus went to the other one.
+    assert!(layout.has_window(&2));
+    assert!(layout.is_window_hidden(&2));
+    assert_eq!(layout.focus().map(|win| *win.id()), Some(1));
+
+    // Hiding the last visible window leaves nothing focused, and the workspace stays.
+    layout.set_window_hidden(Some(&1), true);
+    layout.verify_invariants();
+    assert!(layout.focus().is_none());
+    assert!(layout.has_window(&1));
+
+    // Showing doesn't focus by itself when something else could be; activating shows.
+    layout.set_window_hidden(Some(&1), false);
+    layout.verify_invariants();
+    assert!(!layout.is_window_hidden(&1));
+    assert_eq!(layout.focus().map(|win| *win.id()), Some(1));
+
+    layout.activate_window(&2);
+    layout.verify_invariants();
+    assert!(!layout.is_window_hidden(&2));
+    assert_eq!(layout.focus().map(|win| *win.id()), Some(2));
+
+    // Moving to tiling shows it too.
+    layout.set_window_hidden(Some(&2), true);
+    layout.set_window_floating(Some(&2), false);
+    layout.verify_invariants();
+    assert!(!layout.is_window_hidden(&2));
 }
 
 #[test]

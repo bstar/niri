@@ -334,6 +334,11 @@ pub enum Action {
     ToggleWindowFloating,
     #[knuffel(skip)]
     ToggleWindowFloatingById(u64),
+    HideWindow,
+    #[knuffel(skip)]
+    HideWindowById(u64),
+    #[knuffel(skip)]
+    ShowWindowById(u64),
     MoveWindowToFloating,
     #[knuffel(skip)]
     MoveWindowToFloatingById(u64),
@@ -665,6 +670,9 @@ impl From<niri_ipc::Action> for Action {
             niri_ipc::Action::ToggleWindowFloating { id: Some(id) } => {
                 Self::ToggleWindowFloatingById(id)
             }
+            niri_ipc::Action::HideWindow { id: None } => Self::HideWindow,
+            niri_ipc::Action::HideWindow { id: Some(id) } => Self::HideWindowById(id),
+            niri_ipc::Action::ShowWindow { id } => Self::ShowWindowById(id),
             niri_ipc::Action::MoveWindowToFloating { id: None } => Self::MoveWindowToFloating,
             niri_ipc::Action::MoveWindowToFloating { id: Some(id) } => {
                 Self::MoveWindowToFloatingById(id)

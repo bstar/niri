@@ -815,6 +815,21 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(long))]
         id: Option<u64>,
     },
+    /// Hide a window: it stays open on its workspace, as a floating window, but isn't shown
+    /// and can't be focused until it is shown again. Focusing it by id also shows it.
+    HideWindow {
+        /// Id of the window to hide.
+        ///
+        /// If `None`, uses the focused window.
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+    },
+    /// Show a hidden window, without focusing it.
+    ShowWindow {
+        /// Id of the window to show.
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: u64,
+    },
     /// Move the focused window to the floating layout.
     MoveWindowToFloating {
         /// Id of the window to move.
@@ -1322,6 +1337,9 @@ pub struct Window {
     ///
     /// If the window isn't floating then it is in the tiling layout.
     pub is_floating: bool,
+    /// Whether this window is hidden with the `hide-window` action.
+    #[serde(default)]
+    pub is_hidden: bool,
     /// Whether this window requests your attention.
     pub is_urgent: bool,
     /// Position- and size-related properties of the window.
